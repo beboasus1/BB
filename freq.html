@@ -1,0 +1,187 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Fantastic Worlds - Reveal the Reality</title>
+    <link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@400;700&display=swap" rel="stylesheet">
+    <style>
+        body, html { margin: 0; padding: 0; width: 100%; height: 100%; overflow: hidden; background-color: #000; font-family: 'Cinzel', serif; }
+        
+        /* Immagine di Sfondo (Quella Sotto) */
+        #background-under {
+            position: absolute; top: 0; left: 0; width: 100%; height: 100%;
+            object-fit: cover; z-index: 1;
+        }
+
+        /* Canvas per l'immagine da cancellare (Quella Sopra) */
+        #scratch-canvas {
+            position: absolute; top: 0; left: 0; z-index: 2;
+            cursor: crosshair;
+        }
+
+        /* Canvas per le particelle colorate */
+        #particle-canvas {
+            position: absolute; top: 0; left: 0; z-index: 3;
+            pointer-events: none; /* Lascia passare i click al canvas sotto */
+        }
+
+        .overlay {
+            position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%);
+            text-align: center; color: white; z-index: 10; pointer-events: none; width: 90%;
+            text-shadow: 0 0 20px rgba(0,0,0,1);
+        }
+
+        h1 { font-size: 3rem; letter-spacing: 8px; background: linear-gradient(90deg, #00f2fe, #ff00cc); -webkit-background-clip: text; -webkit-text-fill-color: transparent; }
+        #audio-hint { position: absolute; bottom: 20px; left: 50%; transform: translateX(-50%); color: #fff; font-size: 0.8rem; z-index: 15; letter-spacing: 2px; }
+    </style>
+</head>
+<body>
+
+    <img id="background-under" src="https://static.wixstatic.com/media/98c5c1_93b8f9377eb24f20bc37c1724f2a3bcc~mv2.jpg/v1/fill/w_1200,h_576,al_c,q_85,usm_0.66_1.00_0.01,enc_avif,quality_auto/stanza%20%20%20%201.jpg" alt="Sfondo">
+
+    <canvas id="scratch-canvas"></canvas>
+
+    <canvas id="particle-canvas"></canvas>
+
+    <div class="overlay">
+        <h1>FANTASTIC WORLDS</h1>
+        <p>Tieni premuto e muovi il mouse per rivelare la realtà...</p>
+    </div>
+
+    <div id="audio-hint">CLICK PER ATTIVARE IL SUONO E INIZIARE</div>
+
+    <script>
+        const scratchCanvas = document.getElementById('scratch-canvas');
+        const sCtx = scratchCanvas.getContext('2d');
+        const particleCanvas = document.getElementById('particle-canvas');
+        const pCtx = particleCanvas.getContext('2d');
+
+        // --- CONFIGURAZIONE IMMAGINI ---
+        const imgSopraURL = "https://static.wixstatic.com/media/98c5c1_90a0c69ddbb24aeb8815a065179fb3ee~mv2.jpg/v1/fill/w_1113,h_482,al_c,q_85,enc_avif,quality_auto/xxxxxxxxxxxxxxng-3d-interno-del-dungeon-del-pavimento_771335-1776.jpg";
+        const imgSopra = new Image();
+        imgSopra.crossOrigin = "anonymous";
+        imgSopra.src = imgSopraURL;
+
+        let particlesArray = [];
+        let hue = 0;
+        let isDrawing = false;
+
+        // --- AUDIO SETUP ---
+        let audioCtx, oscillator, gainNode, lfo, lfoGain;
+
+        function initAudio() {
+            if (!audioCtx) {
+                audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+                oscillator = audioCtx.createOscillator();
+                gainNode = audioCtx.createGain();
+                
+                // LFO per l'oscillazione (Vibrato)
+                lfo = audioCtx.createOscillator();
+                lfoGain = audioCtx.createGain();
+
+                oscillator.type = 'sine';
+                lfo.type = 'sine';
+
+                gainNode.gain.setValueAtTime(0, audioCtx.currentTime);
+                lfoGain.gain.setValueAtTime(50, audioCtx.currentTime); // Intensità oscillazione
+
+                lfo.connect(lfoGain);
+                lfoGain.connect(oscillator.frequency); // L'LFO modula la frequenza
+                oscillator.connect(gainNode);
+                gainNode.connect(audioCtx.destination);
+
+                oscillator.start();
+                lfo.start();
+                document.getElementById('audio-hint').style.display = "none";
+            }
+        }
+
+        function resize() {
+            scratchCanvas.width = particleCanvas.width = window.innerWidth;
+            scratchCanvas.height = particleCanvas.height = window.innerHeight;
+            // Ridisegna l'immagine sopra dopo il resize
+            sCtx.drawImage(imgSopra, 0, 0, scratchCanvas.width, scratchCanvas.height);
+        }
+
+        imgSopra.onload = resize;
+        window.addEventListener('resize', resize);
+
+        // --- INTERAZIONE ---
+        window.addEventListener('mousedown', (e) => {
+            initAudio();
+            isDrawing = true;
+            if(gainNode) gainNode.gain.setTargetAtTime(0.3, audioCtx.currentTime, 0.1);
+        });
+
+        window.addEventListener('mouseup', () => {
+            isDrawing = false;
+            if(gainNode) gainNode.gain.setTargetAtTime(0, audioCtx.currentTime, 0.3);
+        });
+
+        window.addEventListener('mousemove', (e) => {
+            const x = e.clientX;
+            const y = e.clientY;
+
+            if (isDrawing) {
+                // EFFETTO CANCELLAZIONE
+                sCtx.globalCompositeOperation = 'destination-out';
+                sCtx.beginPath();
+                sCtx.arc(x, y, 40, 0, Math.PI * 2);
+                sCtx.fill();
+
+                // AUDIO DINAMICO
+                if (audioCtx) {
+                    // Frequenza base su X
+                    let freq = (x / window.innerWidth) * 400 + 200;
+                    oscillator.frequency.setTargetAtTime(freq, audioCtx.currentTime, 0.1);
+                    
+                    // Velocità Oscillazione LFO su Y (da lenta a veloce)
+                    let lfoSpeed = (y / window.innerHeight) * 20; 
+                    lfo.frequency.setTargetAtTime(lfoSpeed, audioCtx.currentTime, 0.1);
+                }
+
+                // Genera particelle solo se premo
+                for (let i = 0; i < 3; i++) {
+                    particlesArray.push(new Particle(x, y));
+                }
+            }
+        });
+
+        class Particle {
+            constructor(x, y){
+                this.x = x; this.y = y;
+                this.size = Math.random() * 8 + 1;
+                this.speedX = Math.random() * 3 - 1.5;
+                this.speedY = Math.random() * 3 - 1.5;
+                this.color = `hsl(${hue}, 100%, 50%)`;
+            }
+            update(){
+                this.x += this.speedX; this.y += this.speedY;
+                if (this.size > 0.1) this.size -= 0.1;
+            }
+            draw(){
+                pCtx.fillStyle = this.color;
+                pCtx.beginPath();
+                pCtx.arc(this.x, this.y, this.size, 0, Math.PI * 2);
+                pCtx.fill();
+            }
+        }
+
+        function animate(){
+            pCtx.clearRect(0, 0, particleCanvas.width, particleCanvas.height);
+            for (let i = 0; i < particlesArray.length; i++){
+                particlesArray[i].update();
+                particlesArray[i].draw();
+                if (particlesArray[i].size <= 0.2){
+                    particlesArray.splice(i, 1); i--;
+                }
+            }
+            hue += 2;
+            requestAnimationFrame(animate);
+        }
+
+        animate();
+    </script>
+</body>
+</html>
